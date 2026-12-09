@@ -12,6 +12,9 @@ class UserLogin implements UserServiceInterface
 {
     use SafelyDestroyUserSessionTrait;
 
+    public const REMEMBER_COOKIE = 'evo_remember_manager';
+    public const LEGACY_REMEMBER_COOKIE = 'modx_remember_manager';
+
     /**
      * @var \string[][]
      */
@@ -404,8 +407,27 @@ class UserLogin implements UserServiceInterface
         $_COOKIE[$name] = $sessionId;
     }
 
+    /**
+     * The cookie with the remembered login name, as the core reads it: Evolution CMS 3.5.5 renamed it.
+     */
+    public static function rememberCookieName(): string
+    {
+        $version = (string) EvolutionCMS()->getVersionData('version');
+
+        return $version !== '' && version_compare($version, '3.5.5', '<')
+            ? self::LEGACY_REMEMBER_COOKIE
+            : self::REMEMBER_COOKIE;
+    }
+
     public function checkRemember()
     {
+        $name = self::rememberCookieName();
+        // the other name would go on filling in the login form after "Remember me" is unticked
+        foreach ([self::REMEMBER_COOKIE, self::LEGACY_REMEMBER_COOKIE] as $other) {
+            if ($other !== $name && isset($_COOKIE[$other])) {
+                setcookie($other, '', time() - 3600, MODX_BASE_URL);
+            }
+        }
 
         if (isset($this->userData['rememberme']) && $this->userData['rememberme'] == 1) {
             $_SESSION['modx.' . $this->context . '.session.cookie.lifetime'] = (int)EvolutionCMS()->getConfig('session.cookie.lifetime');
@@ -415,16 +437,12 @@ class UserLogin implements UserServiceInterface
             global $https_port;
 
             $secure = ((isset ($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) == 'on') || $_SERVER['SERVER_PORT'] == $https_port);
-            if (version_compare(PHP_VERSION, '5.2', '<')) {
-                setcookie('modx_remember_manager', $_SESSION[$this->context . 'Shortname'], time() + 60 * 60 * 24 * 365, MODX_BASE_URL, '; HttpOnly', $secure);
-            } else {
-                setcookie('modx_remember_manager', $_SESSION[$this->context . 'Shortname'], time() + 60 * 60 * 24 * 365, MODX_BASE_URL, NULL, $secure, true);
-            }
+            setcookie($name, $_SESSION[$this->context . 'Shortname'], time() + 60 * 60 * 24 * 365, MODX_BASE_URL, '', $secure, true);
         } else {
             $_SESSION['modx.' .$this->context . '.session.cookie.lifetime'] = 0;
 
             // Remove the Remember Me cookie
-            setcookie('modx_remember_manager', '', time() - 3600, MODX_BASE_URL);
+            setcookie($name, '', time() - 3600, MODX_BASE_URL);
         }
     }
 
