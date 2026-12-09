@@ -8,6 +8,10 @@ use Illuminate\Support\Facades\Lang;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 
+/**
+ * Validates login credentials and creates the authenticated context's session.
+ * Manager logins rotate CSRF credentials without discarding unrelated web-session data.
+ */
 class UserLogin implements UserServiceInterface
 {
     use SafelyDestroyUserSessionTrait;
@@ -280,7 +284,7 @@ class UserLogin implements UserServiceInterface
 
         EvolutionCMS()->cleanupExpiredLocks();
         EvolutionCMS()->cleanupMultipleActiveUsers();
-        if(!defined('NO_SESSION')) {
+        if (!$this->sessionDisabled()) {
             $this->writeSession();
         }
         // successful login so reset fail count and update key values
@@ -299,6 +303,19 @@ class UserLogin implements UserServiceInterface
         $i = 0;
 
 
+    }
+
+    /**
+     * Whether the core runs without a visitor session. EvoSessionProxy::disabled() exists from
+     * Evolution CMS 3.5.9 (it keeps the manager session); older cores only have NO_SESSION.
+     */
+    protected function sessionDisabled(): bool
+    {
+        if (class_exists('EvoSessionProxy', false) && method_exists('EvoSessionProxy', 'disabled')) {
+            return \EvoSessionProxy::disabled();
+        }
+
+        return defined('NO_SESSION');
     }
 
     public function writeSession()
@@ -337,6 +354,12 @@ class UserLogin implements UserServiceInterface
 
     }
 
+    /**
+     * Creates a fresh native session after login, preserving unrelated session data.
+     * Manager authentication also rotates CSRF; a web login keeps the manager token.
+     *
+     * @return string Newly assigned session identifier.
+     */
     protected function regenerateSessionId(): string
     {
         $sessionId = Str::random(40);
@@ -354,12 +377,24 @@ class UserLogin implements UserServiceInterface
             $_SESSION[$key] = $value;
         }
 
+        if ($this->context === 'mgr') {
+            // A new authenticated manager session must not inherit its predecessor's token.
+            $_SESSION['_token'] = Str::random(40);
+        }
+
         $this->syncLaravelSessionId($sessionId);
         $this->refreshSessionCookie($sessionId);
 
         return $sessionId;
     }
 
+    /**
+     * Mirrors the native session ID and rotated manager token into Laravel when enabled.
+     * Native session state remains authoritative if no compatible store is available.
+     *
+     * @param string $sessionId Newly generated native session identifier.
+     * @return void
+     */
     protected function syncLaravelSessionId(string $sessionId): void
     {
         if (!defined('EVO_SESSION') || !EVO_SESSION || !function_exists('session')) {
@@ -370,6 +405,9 @@ class UserLogin implements UserServiceInterface
             $store = session()->driver();
             if (is_object($store) && method_exists($store, 'setId')) {
                 $store->setId($sessionId);
+                if ($this->context === 'mgr' && method_exists($store, 'put')) {
+                    $store->put('_token', $_SESSION['_token']);
+                }
             }
         } catch (\Throwable $exception) {
             // Native PHP session remains the source of truth when Laravel sync is unavailable.
