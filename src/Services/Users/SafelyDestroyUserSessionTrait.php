@@ -28,7 +28,7 @@ trait SafelyDestroyUserSessionTrait
      */
     protected function safelyDestroyUserSession()
     {
-        if (defined('NO_SESSION')) {
+        if ($this->sessionDisabled()) {
             return;
         }
 
@@ -38,5 +38,19 @@ trait SafelyDestroyUserSessionTrait
         if ($this->context === 'mgr') {
             unset($_SESSION['_token']);
         }
+    }
+
+    /**
+     * Whether this request runs without a session: login writes none and logout clears none.
+     * EvoSessionProxy::disabled() exists from Evolution CMS 3.5.9. NO_SESSION removes the front-end session
+     * only, and `define('NO_SESSION', false)` keeps it: older cores get the same reading of the constant.
+     */
+    protected function sessionDisabled(): bool
+    {
+        if (class_exists('EvoSessionProxy', false) && method_exists('EvoSessionProxy', 'disabled')) {
+            return \EvoSessionProxy::disabled();
+        }
+
+        return defined('NO_SESSION') && NO_SESSION && !(defined('IN_MANAGER_MODE') && IN_MANAGER_MODE);
     }
 }

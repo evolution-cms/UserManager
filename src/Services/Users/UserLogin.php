@@ -308,19 +308,6 @@ class UserLogin implements UserServiceInterface
 
     }
 
-    /**
-     * Whether the core runs without a visitor session. EvoSessionProxy::disabled() exists from
-     * Evolution CMS 3.5.9 (it keeps the manager session); older cores only have NO_SESSION.
-     */
-    protected function sessionDisabled(): bool
-    {
-        if (class_exists('EvoSessionProxy', false) && method_exists('EvoSessionProxy', 'disabled')) {
-            return \EvoSessionProxy::disabled();
-        }
-
-        return defined('NO_SESSION');
-    }
-
     public function writeSession()
     {
         $currentsessionid = $this->regenerateSessionId();
